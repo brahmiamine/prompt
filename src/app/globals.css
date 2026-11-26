@@ -149,7 +149,7 @@ td.state { font-weight: 600; }
 .choices button[aria-pressed="true"] { border: 2px solid var(--accent); background: var(--soft); font-weight: 600; }
 .pick-list { max-height: 42vh; overflow: auto; margin-bottom: 10px; }
 .check.all { border-bottom: 1px solid var(--line); font-weight: 600; }
-.file-name { padding: 12px 20px; border-bottom: 1px solid var(--line); color: var(--muted); }
+.file-name { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 63px; padding: 12px 20px; border-bottom: 1px solid var(--line); color: var(--muted); }
 .file-preview { margin: 0; padding: 24px 28px; font: 14px/1.8 var(--mono); white-space: pre-wrap; }
 
 /* Comptes */

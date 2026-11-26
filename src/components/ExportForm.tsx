@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { User } from "@/lib/auth";
 import { fileName, formatDoc, type Doc, type Format } from "@/lib/files";
+import { CopyButton } from "./CopyButton";
 import { Header } from "./Header";
 
 type Props = { user: User; prompts: { id: number; title: string }[]; initial: number[] };
@@ -11,27 +12,37 @@ export function ExportForm({ user, prompts, initial }: Props) {
   const [format, setFormat] = useState<Format>("md");
   const [header, setHeader] = useState(true);
   const [selected, setSelected] = useState(() => new Set(initial));
-  const [doc, setDoc] = useState<(Doc & { id: number }) | null>(null);
-  const first = prompts.find((p) => selected.has(p.id))?.id;
+  const [docs, setDocs] = useState<Record<number, Doc>>({});
+  const [failed, setFailed] = useState(0);
+  const ids = [...selected]; // ordre de sélection : chaque prompt coché s'ajoute à la suite
+  const missing = ids.find((id) => !docs[id]);
 
+  // Un seul chargement à la fois : l'effet se relance tant qu'il manque un prompt coché.
   useEffect(() => {
-    if (!first) return;
+    if (!missing) return;
     const abort = new AbortController();
-    fetch(`/api/prompts/${first}`, { signal: abort.signal })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((value) => value && setDoc({ ...value, id: first }))
-      .catch(() => {});
+    fetch(`/api/prompts/${missing}`, { signal: abort.signal })
+      .then(async (r) => {
+        if (!r.ok) throw new Error();
+        const value = (await r.json()) as Doc;
+        setDocs((d) => ({ ...d, [missing]: value }));
+      })
+      .catch(() => { if (!abort.signal.aborted) setFailed(missing); });
     return () => abort.abort();
-  }, [first]);
+  }, [missing]);
 
   const toggle = (id: number) => {
     const next = new Set(selected);
     if (!next.delete(id)) next.add(id);
     setSelected(next);
+    setFailed(0);
   };
   const params = new URLSearchParams({ format, header: header ? "1" : "0" });
   for (const id of selected) params.append("id", String(id));
-  const shown = doc && doc.id === first ? doc : null;
+  const loaded = ids.filter((id) => docs[id]).map((id) => docs[id]);
+  const preview = loaded.map((doc) => formatDoc(doc, format, header)).join(header ? "\n" : "\n---\n\n");
+  const error = missing !== undefined && missing === failed;
+  const title = ids.length > 1 ? `${ids.length} prompts` : loaded[0] && ids.length ? fileName(loaded[0].title, format) : "Aperçu";
   const label = selected.size > 1 ? `Télécharger le .zip (${selected.size})` : `Télécharger le .${format}`;
 
   return (
@@ -65,12 +76,17 @@ export function ExportForm({ user, prompts, initial }: Props) {
                 </div>
               </>
             )}
-            <p className="muted">Un prompt donne un fichier. Plusieurs donnent une archive .zip, un fichier par prompt.</p>
+            <p className="muted">L’aperçu réunit les prompts cochés et « Copier » les prend tous. Au téléchargement, plusieurs prompts donnent une archive .zip.</p>
           </section>
         </div>
-        <section className="card flush" aria-label="Aperçu du fichier">
-          <div className="file-name mono">{shown ? fileName(shown.title, format) : "Aperçu"}</div>
-          <pre className="file-preview">{shown ? formatDoc(shown, format, header) : first ? "Chargement…" : "Choisissez un prompt à gauche."}</pre>
+        <section className="card flush" aria-label="Aperçu">
+          <div className="file-name">
+            <span className="mono">{title}</span>
+            {ids.length > 0 && missing === undefined && <CopyButton text={preview} />}
+          </div>
+          {error && <p className="file-preview" role="alert">Impossible de charger un prompt. Décochez-le puis cochez-le à nouveau.</p>}
+          <pre className="file-preview">{preview || (!ids.length ? "Choisissez un ou plusieurs prompts à gauche." : error ? "" : "Chargement…")}</pre>
+          {preview && missing !== undefined && !error && <p className="file-preview muted" role="status">Chargement…</p>}
         </section>
       </main>
     </div>
