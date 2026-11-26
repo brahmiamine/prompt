@@ -1,0 +1,27 @@
+# Déploiement sur le VPS : `docker compose up -d --build` depuis ce dossier, avec un fichier .env (voir .env.example).
+# Le conteneur rejoint le réseau Docker de Caddy et lit MariaDB via le socket Unix de l'hôte.
+name: prompt-api
+
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    container_name: prompt-api
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - /run/mysqld:/run/mysqld
+    networks:
+      - proxy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:-clubika_internal}
