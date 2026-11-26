@@ -73,28 +73,24 @@ async function resolveCategory(connection: PoolConnection, userId: number, input
   return input.categoryId;
 }
 
-export async function savePrompt(id: number | null, _: FormState, form: FormData): Promise<FormState> {
-  const user = await requireUser();
-  if (id !== null && !Number.isInteger(id)) return { error: "Prompt invalide." };
-  const parsed = parsePrompt(form);
-  if ("error" in parsed) return parsed;
-  const { title, content } = parsed.data;
-
+/** Crée (id null) ou modifie un prompt de l'utilisateur, catégorie comprise, en une transaction. */
+async function writePrompt(userId: number, id: number | null, input: PromptInput): Promise<{ id: number } | { error: string }> {
+  const { title, content } = input;
   const connection = await (await db()).getConnection();
-  let savedId = id;
   try {
     await connection.beginTransaction();
-    const categoryId = await resolveCategory(connection, user.id, parsed.data);
+    const categoryId = await resolveCategory(connection, userId, input);
+    let savedId = id;
     if (id === null) {
       const [result] = await connection.query<ResultSetHeader>(
         "INSERT INTO prompts (user_id, title, content, category_id) VALUES (?, ?, ?, ?)",
-        [user.id, title, content, categoryId],
+        [userId, title, content, categoryId],
       );
       savedId = result.insertId;
     } else {
       const [result] = await connection.query<ResultSetHeader>(
         "UPDATE prompts SET title = ?, content = ?, category_id = ? WHERE id = ? AND user_id = ?",
-        [title, content, categoryId, id, user.id],
+        [title, content, categoryId, id, userId],
       );
       if (result.affectedRows === 0) {
         await connection.rollback();
@@ -102,6 +98,7 @@ export async function savePrompt(id: number | null, _: FormState, form: FormData
       }
     }
     await connection.commit();
+    return { id: savedId! };
   } catch (error) {
     await connection.rollback();
     if (isMissingReference(error)) return { error: "Cette catégorie n’existe plus. Choisissez-en une autre." };
@@ -110,8 +107,28 @@ export async function savePrompt(id: number | null, _: FormState, form: FormData
   } finally {
     connection.release();
   }
+}
+
+export async function savePrompt(id: number | null, _: FormState, form: FormData): Promise<FormState> {
+  const user = await requireUser();
+  if (id !== null && !Number.isInteger(id)) return { error: "Prompt invalide." };
+  const parsed = parsePrompt(form);
+  if ("error" in parsed) return parsed;
+  const saved = await writePrompt(user.id, id, parsed.data);
+  if ("error" in saved) return saved;
   revalidatePath("/", "layout");
-  redirect(`/prompts/${savedId}`);
+  redirect(`/prompts/${saved.id}`);
+}
+
+/** Un fichier importé par appel : un refus n'empêche pas les autres. */
+export async function importPrompt(form: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const parsed = parsePrompt(form);
+  if ("error" in parsed) return parsed;
+  const saved = await writePrompt(user.id, null, parsed.data);
+  if ("error" in saved) return saved;
+  revalidatePath("/", "layout");
+  return { ok: true };
 }
 
 export async function deletePrompt(id: number): Promise<void> {

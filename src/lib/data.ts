@@ -3,13 +3,16 @@ import type { RowDataPacket } from "mysql2";
 import { db } from "./db";
 import { buildWhere, PAGE_SIZE, SORTS, type Search } from "./search";
 
-export type Category = { id: number; name: string; total: number };
+export type Category = { id: number; name: string; total: number; latest: string | null };
+export const MAX_EXPORT = 500;
 export type PromptSummary = { id: number; title: string; excerpt: string; category: string | null; updatedAt: Date };
 export type Prompt = { id: number; title: string; content: string; categoryId: number | null; category: string | null; updatedAt: Date };
 
 export async function listCategories(userId: number): Promise<Category[]> {
   const [rows] = await (await db()).query<RowDataPacket[]>(
-    `SELECT c.id, c.name, COUNT(p.id) AS total FROM categories c
+    `SELECT c.id, c.name, COUNT(p.id) AS total,
+       (SELECT title FROM prompts WHERE category_id = c.id ORDER BY updated_at DESC, id DESC LIMIT 1) AS latest
+     FROM categories c
      LEFT JOIN prompts p ON p.category_id = c.id WHERE c.user_id = ? GROUP BY c.id, c.name ORDER BY c.name`,
     [userId],
   );
@@ -39,4 +42,22 @@ export async function getPrompt(userId: number, id: number): Promise<Prompt | nu
     [id, userId],
   );
   return (rows[0] as Prompt | undefined) ?? null;
+}
+
+/** Titres seuls, pour choisir quoi exporter. */
+export async function listTitles(userId: number): Promise<{ id: number; title: string }[]> {
+  const [rows] = await (await db()).query<RowDataPacket[]>(
+    "SELECT id, title FROM prompts WHERE user_id = ? ORDER BY updated_at DESC, id DESC LIMIT ?",
+    [userId, MAX_EXPORT],
+  );
+  return rows as { id: number; title: string }[];
+}
+
+export async function exportPrompts(userId: number, ids: number[]): Promise<{ title: string; category: string; content: string }[]> {
+  const [rows] = await (await db()).query<RowDataPacket[]>(
+    `SELECT p.title, COALESCE(c.name, '') AS category, p.content FROM prompts p
+     LEFT JOIN categories c ON c.id = p.category_id WHERE p.user_id = ? AND p.id IN (?) ORDER BY p.title, p.id`,
+    [userId, ids],
+  );
+  return rows as { title: string; category: string; content: string }[];
 }

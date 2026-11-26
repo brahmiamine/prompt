@@ -6,9 +6,5 @@ export const metadata = { title: "Créer un compte" };
 
 export default async function Page() {
   if (await currentUser()) redirect("/");
-  return (
-    <main className="center">
-      <RegisterForm />
-    </main>
-  );
+  return <RegisterForm />;
 }

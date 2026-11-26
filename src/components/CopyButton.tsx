@@ -29,7 +29,7 @@ export function CopyButton({ text, id, className = "btn" }: { text?: string; id?
 
   return (
     <button type="button" className={className} onClick={copy} aria-live="polite">
-      {state === "done" ? "✓ Copié" : state === "error" ? "Échec" : "Copier"}
+      {state === "done" ? "Copié ✓" : state === "error" ? "Échec" : "Copier"}
     </button>
   );
 }

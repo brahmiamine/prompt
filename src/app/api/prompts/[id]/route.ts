@@ -8,5 +8,5 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   const id = parseId((await params).id);
   const prompt = id ? await getPrompt(user.id, id) : null;
   if (!prompt) return Response.json({ error: "introuvable" }, { status: 404 });
-  return Response.json({ content: prompt.content }, { headers: { "Cache-Control": "no-store" } });
+  return Response.json({ title: prompt.title, category: prompt.category ?? "", content: prompt.content }, { headers: { "Cache-Control": "no-store" } });
 }

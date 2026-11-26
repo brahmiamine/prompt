@@ -3,10 +3,14 @@
 import Link from "next/link";
 import { startTransition, useActionState, useRef, useState } from "react";
 import type { FormState } from "@/app/actions";
+import type { User } from "@/lib/auth";
+import { EXTENSIONS, MAX_FILE_BYTES, parseFile } from "@/lib/files";
 import { LIMITS } from "@/lib/validate";
 import { Markdown } from "./Markdown";
+import { ThemeToggle } from "./ThemeToggle";
 
 type Props = {
+  user: User;
   action: (state: FormState, form: FormData) => Promise<FormState>;
   categories: { id: number; name: string }[];
   initial?: { title: string; content: string; categoryId: number | null };
@@ -30,7 +34,24 @@ export function PromptForm({ action, categories, initial, cancelHref }: Props) {
   const [content, setContent] = useState(initial?.content ?? "");
   const [category, setCategory] = useState(String(initial?.categoryId ?? ""));
   const [newCategory, setNewCategory] = useState("");
-  const [preview, setPreview] = useState(false);
+  const [mode, setMode] = useState<"write" | "split" | "read">("split");
+  const [fileError, setFileError] = useState("");
+
+  /** Remplit l'éditeur depuis un fichier .md ou .txt. */
+  async function load(file: File | undefined) {
+    if (!file) return;
+    const parsed = file.size > MAX_FILE_BYTES ? { error: "Fichier trop volumineux." } : parseFile(file.name, await file.text());
+    if ("error" in parsed) return setFileError(parsed.error);
+    if (content.trim() && !confirm("Remplacer le contenu actuel par celui du fichier ?")) return;
+    setFileError("");
+    setContent(parsed.content);
+    if (!title.trim()) setTitle(parsed.title);
+    if (parsed.category && !category) {
+      const known = categories.find((c) => c.name.toLowerCase() === parsed.category.toLowerCase());
+      setCategory(known ? String(known.id) : "new");
+      if (!known) setNewCategory(parsed.category);
+    }
+  }
   const area = useRef<HTMLTextAreaElement>(null);
 
   function format(tool: (typeof TOOLS)[number]) {
@@ -51,7 +72,7 @@ export function PromptForm({ action, categories, initial, cancelHref }: Props) {
 
   return (
     <form
-      className="card form"
+      className="app editor-page"
       onSubmit={(event) => {
         // Soumission manuelle pour que React ne réinitialise pas les champs.
         event.preventDefault();
@@ -59,14 +80,11 @@ export function PromptForm({ action, categories, initial, cancelHref }: Props) {
         startTransition(() => submit(data));
       }}
     >
-      <label className="field">
-        <span>Titre</span>
-        <input name="title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={LIMITS.title} required placeholder="Optimisation UI/UX" />
-      </label>
-
-      <div className="row">
-        <label className="field">
-          <span>Catégorie</span>
+      <header className="topbar">
+        <Link href={cancelHref} className="btn">Retour</Link>
+        <input className="title-input" name="title" aria-label="Titre du prompt" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={LIMITS.title} required placeholder="Titre du prompt" />
+        <label className="inline">
+          <span className="muted">Catégorie</span>
           <select name="categoryId" value={category} onChange={(e) => setCategory(e.target.value)}>
             <option value="">Sans catégorie</option>
             {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -74,41 +92,47 @@ export function PromptForm({ action, categories, initial, cancelHref }: Props) {
           </select>
         </label>
         {category === "new" && (
-          <label className="field">
-            <span>Nom de la catégorie</span>
-            <input name="newCategory" value={newCategory} onChange={(e) => setNewCategory(e.target.value)} maxLength={LIMITS.category} required autoFocus placeholder="Sécurité" />
-          </label>
+          <input className="new-category" name="newCategory" aria-label="Nom de la catégorie" value={newCategory} onChange={(e) => setNewCategory(e.target.value)} maxLength={LIMITS.category} required autoFocus placeholder="Nom de la catégorie" />
         )}
-      </div>
-
-      <div className="field">
-        <label htmlFor="content">Prompt (Markdown)</label>
-        <div className="editor">
-          <div className="editor-bar">
-            <div className="tabs" role="group" aria-label="Mode de l’éditeur">
-              <button type="button" aria-pressed={!preview} onClick={() => setPreview(false)}>Écrire</button>
-              <button type="button" aria-pressed={preview} onClick={() => setPreview(true)}>Aperçu</button>
-            </div>
-            {!preview && (
-              <div className="tools">
-                {TOOLS.map((t) => (
-                  <button key={t.label} type="button" title={t.label} aria-label={t.label} onClick={() => format(t)}>{t.icon}</button>
-                ))}
-              </div>
-            )}
-          </div>
-          {/* La zone de saisie reste montée pendant l'aperçu pour être envoyée avec le formulaire. */}
-          <textarea id="content" name="content" ref={area} hidden={preview} value={content} onChange={(e) => setContent(e.target.value)} maxLength={LIMITS.content} rows={18} placeholder={"# Rôle\nTu es un expert UI/UX…\n\n## Tâche\n- Analyse l’interface…"} />
-          {preview && <div className="preview">{content.trim() ? <Markdown>{content}</Markdown> : <p className="muted">Rien à afficher.</p>}</div>}
-        </div>
-        <small className="muted">{content.length.toLocaleString("fr-FR")} caractères</small>
-      </div>
-
-      {state.error && <p className="error" role="alert">{state.error}</p>}
-      <div className="actions">
-        <Link href={cancelHref} className="btn ghost">Annuler</Link>
+        <ThemeToggle />
+        <label className="btn file-button">
+          Importer un fichier
+          <input type="file" className="sr-only" accept={EXTENSIONS.join(",")} onChange={(e) => { load(e.target.files?.[0]); e.target.value = ""; }} />
+        </label>
         <button className="btn primary" disabled={pending}>{pending ? "Enregistrement…" : "Enregistrer"}</button>
+      </header>
+
+      <div className="toolbar">
+        <div className="tools" role="toolbar" aria-label="Mise en forme Markdown">
+          {mode !== "read" && TOOLS.map((t) => (
+            <button key={t.label} type="button" title={t.label} aria-label={t.label} onClick={() => format(t)}>{t.icon}</button>
+          ))}
+        </div>
+        <div className="segmented" role="group" aria-label="Affichage">
+          {([["write", "Écrire"], ["split", "Côte à côte"], ["read", "Aperçu"]] as const).map(([value, label]) => (
+            <button key={value} type="button" aria-pressed={mode === value} onClick={() => setMode(value)}>{label}</button>
+          ))}
+        </div>
       </div>
+
+      {(state.error || fileError) && <p className="error banner" role="alert">{state.error || fileError}</p>}
+
+      <div className={mode === "split" ? "panes split" : "panes"}>
+        {/* La zone de saisie reste montée en aperçu pour être envoyée avec le formulaire. */}
+        <textarea
+          name="content" ref={area} hidden={mode === "read"} value={content} aria-label="Prompt en Markdown"
+          onChange={(e) => setContent(e.target.value)} maxLength={LIMITS.content}
+          onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }}
+          onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); load(e.dataTransfer.files[0]); } }}
+          placeholder={"# Rôle\nTu es un expert UI/UX…\n\n## Tâche\n- Analyse l’interface…"}
+        />
+        {mode !== "write" && <div className="preview">{content.trim() ? <Markdown>{content}</Markdown> : <p className="muted">Rien à afficher.</p>}</div>}
+      </div>
+
+      <footer className="statusbar">
+        <span>Markdown · {content.length.toLocaleString("fr-FR")} caractères</span>
+        <span>Glissez un fichier .md ou .txt dans la zone de saisie pour l’importer</span>
+      </footer>
     </form>
   );
 }

@@ -4,22 +4,18 @@ import Form from "next/form";
 import Link from "next/link";
 import type { Search } from "@/lib/search";
 
-type Props = { search: Search; categories: { id: number; name: string; total: number }[] };
-
 const LABELS = { title: "Titre", content: "Description (prompt)", category: "Catégorie" } as const;
 
-export function SearchForm({ search, categories }: Props) {
-  const advanced = search.fields.length < 3 || search.sort !== "recent";
+export function SearchForm({ search }: { search: Search }) {
+  const filtered = search.fields.length < 3 || search.sort !== "recent";
   return (
-    // La clé réinitialise les champs quand l'adresse change (pastilles, retour arrière).
+    // La clé réinitialise les champs quand l'adresse change.
     <Form action="/" className="search" role="search" key={JSON.stringify(search)}>
-      <div className="search-main">
-        <input type="search" name="q" defaultValue={search.q} placeholder="Rechercher un prompt…" aria-label="Rechercher" maxLength={200} />
-        <button className="btn primary">Rechercher</button>
-      </div>
-      <details open={advanced}>
-        <summary>Recherche avancée</summary>
-        <div className="advanced">
+      <input type="search" name="q" defaultValue={search.q} placeholder="Rechercher dans le titre, le prompt, la catégorie…" aria-label="Rechercher" maxLength={200} />
+      {search.category && <input type="hidden" name="category" value={search.category} />}
+      <details className="filters">
+        <summary className="btn">{filtered ? "Filtres •" : "Filtres"}</summary>
+        <div className="menu">
           <fieldset>
             <legend>Chercher dans</legend>
             {(Object.keys(LABELS) as (keyof typeof LABELS)[]).map((f) => (
@@ -29,14 +25,6 @@ export function SearchForm({ search, categories }: Props) {
             ))}
           </fieldset>
           <label className="field">
-            <span>Catégorie</span>
-            <select name="category" defaultValue={search.category}>
-              <option value="">Toutes</option>
-              <option value="none">Sans catégorie</option>
-              {categories.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.total})</option>)}
-            </select>
-          </label>
-          <label className="field">
             <span>Trier par</span>
             <select name="sort" defaultValue={search.sort}>
               <option value="recent">Modifiés récemment</option>
@@ -44,9 +32,11 @@ export function SearchForm({ search, categories }: Props) {
               <option value="title">Titre (A → Z)</option>
             </select>
           </label>
-          <Link href="/" className="btn ghost">Réinitialiser</Link>
+          <button className="btn primary">Appliquer</button>
+          <Link href="/" className="btn">Réinitialiser</Link>
         </div>
       </details>
+      <button className="btn">Rechercher</button>
     </Form>
   );
 }

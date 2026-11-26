@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { fileName, formatDoc, parseFile } from "../src/lib/files.ts";
+import { zip } from "../src/lib/zip.ts";
 import { hashPassword, verifyPassword } from "../src/lib/password.ts";
 import { allowAttempt, clearAttempts } from "../src/lib/rate-limit.ts";
 import { buildWhere, parseSearch, searchHref } from "../src/lib/search.ts";
@@ -64,4 +66,33 @@ test("e-mail et inscription", () => {
   for (const bad of ["a@b", "a@b.fr,c@d.fr", "x <a@b.fr>", "a b@c.fr", 12]) assert.equal(parseEmail(bad), null);
   assert.ok("error" in parseRegistration(form({ name: "J", email: "j@x.fr", password: "court" })));
   assert.ok("data" in parseRegistration(form({ name: "J", email: "j@x.fr", password: "assez-long-123" })));
+});
+
+test("import : en-tête, titre « # », nom de fichier", () => {
+  assert.deepEqual(parseFile("a.md", "---\ntitle: \"Audit\"\ncategory: Design\n---\n\n# Rôle\ntexte"), { title: "Audit", category: "Design", content: "# Rôle\ntexte" });
+  assert.deepEqual(parseFile("a.MD", "\uFEFFintro\r\n# Mon titre\r\nsuite"), { title: "Mon titre", category: "", content: "intro\n# Mon titre\nsuite" });
+  assert.deepEqual(parseFile("correction-bug.txt", "# pas un titre"), { title: "correction-bug", category: "", content: "# pas un titre" });
+  assert.deepEqual(parseFile("s.md", "---\nune règle horizontale\n---\nfin"), { title: "s", category: "", content: "---\nune règle horizontale\n---\nfin" });
+});
+
+test("import : fichiers refusés", () => {
+  for (const [name, text] of [["a.pdf", "x"], ["a.txt", "  \n"], ["a.txt", "a\u0000b"], ["a.md", "---\ntitle: T\n---\n"], ["a.md", "x".repeat(100_001)]]) {
+    assert.ok("error" in parseFile(name, text), name);
+  }
+});
+
+test("export puis import : aller-retour identique", () => {
+  const doc = { title: "Revue : l’API « v2 »", category: "Sécurité", content: "# Rôle\n\nTexte" };
+  for (const format of ["md", "txt"] as const) assert.deepEqual(parseFile(`x.${format}`, formatDoc(doc, format, true)), doc);
+  assert.equal(formatDoc(doc, "md", false), "# Rôle\n\nTexte\n");
+});
+
+test("noms de fichiers sûrs et uniques, archive ZIP bien formée", () => {
+  const used = new Set<string>();
+  assert.equal(fileName("Optimisation UI/UX é", "md", used), "optimisation-ui-ux-e.md");
+  assert.equal(fileName("Optimisation UI UX e", "md", used), "optimisation-ui-ux-e-2.md");
+  assert.equal(fileName("../..", "txt"), "prompt.txt");
+  const archive = zip([{ name: "a.md", data: Buffer.from("un") }, { name: "b.md", data: Buffer.from("deux") }]);
+  assert.equal(archive.readUInt32LE(0), 0x04034b50);
+  assert.equal(archive.readUInt16LE(archive.length - 12), 2);
 });

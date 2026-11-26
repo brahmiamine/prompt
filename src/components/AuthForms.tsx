@@ -5,6 +5,7 @@ import { signIn } from "next-auth/react";
 import { startTransition, useActionState, useState } from "react";
 import { register, requestPasswordReset, resetPassword, type FormState } from "@/app/actions";
 import { PASSWORD } from "@/lib/validate";
+import { ThemeToggle } from "./ThemeToggle";
 
 /** Envoi sans la réinitialisation automatique des champs par React. */
 const keepValues = (submit: (data: FormData) => void) => (event: React.FormEvent<HTMLFormElement>) => {
@@ -26,11 +27,23 @@ async function openSession(email: string, password: string): Promise<string | nu
 
 function Shell({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
   return (
-    <div className="card form login">
-      <span className="brand-mark big" aria-hidden>&gt;_</span>
-      <h1>{title}</h1>
-      <p className="muted">{subtitle}</p>
-      {children}
+    <div className="auth">
+      <aside className="auth-aside">
+        <span className="auth-brand">&gt;_ Prompts</span>
+        <div>
+          <p className="auth-claim">Vos prompts,<br />prêts à copier.</p>
+          <p>Rangez, retrouvez et réutilisez les consignes que vous donnez à vos agents IA.</p>
+        </div>
+        <pre aria-hidden>{"# Rôle\nTu es un relecteur exigeant.\n## Tâche\n- Signale les bugs avant le style."}</pre>
+      </aside>
+      <main className="auth-main">
+        <ThemeToggle />
+        <div className="auth-box">
+          <h1>{title}</h1>
+          <p className="muted">{subtitle}</p>
+          {children}
+        </div>
+      </main>
     </div>
   );
 }

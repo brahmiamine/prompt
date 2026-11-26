@@ -1,6 +1,7 @@
 # Prompts
 
-Bibliothèque de prompts pour agents IA : catégories, éditeur Markdown, recherche avancée, copie en un clic.
+Bibliothèque de prompts pour agents IA : catégories, éditeur Markdown, recherche avancée, copie en un clic,
+import et export `.md` / `.txt` (`.zip` à partir de deux prompts), thèmes clair et sombre.
 En ligne : https://prompt.clubika.com
 
 Next.js (App Router, Server Actions), NextAuth (e-mail + mot de passe), MariaDB, SMTP.

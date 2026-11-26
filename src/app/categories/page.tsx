@@ -12,20 +12,25 @@ export default async function Categories() {
   const user = await requireUser();
   const categories = await listCategories(user.id);
   return (
-    <>
-      <Header user={user} />
-      <main className="container narrow">
-        <h1>Catégories</h1>
-        <div className="card"><CategoryForm /></div>
+    <div className="page">
+      <Header user={user} title="Catégories">
+        <CategoryForm />
+      </Header>
+      <main className="page-body">
         {categories.length === 0 ? (
           <p className="muted">Aucune catégorie pour l’instant.</p>
         ) : (
           <ul className="categories">
             {categories.map((c) => (
               <li key={c.id} className="card">
+                <div className="item-head">
+                  <h2>{c.name}</h2>
+                  <span className="num">{c.total} prompt{c.total > 1 ? "s" : ""}</span>
+                </div>
+                <p className="muted">{c.latest ? `Dernier : ${c.latest}` : "Aucun prompt"}</p>
                 <CategoryForm category={c} />
-                <div className="category-meta">
-                  <Link href={`/?category=${c.id}`} className="muted">{c.total} prompt{c.total > 1 ? "s" : ""}</Link>
+                <div className="actions between">
+                  <Link href={`/?category=${c.id}`} className="btn">Voir</Link>
                   <ConfirmButton action={deleteCategory.bind(null, c.id)} message={`Supprimer la catégorie « ${c.name} » ? Ses prompts sont conservés, sans catégorie.`} />
                 </div>
               </li>
@@ -33,6 +38,6 @@ export default async function Categories() {
           </ul>
         )}
       </main>
-    </>
+    </div>
   );
 }
