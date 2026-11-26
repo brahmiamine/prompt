@@ -7,17 +7,18 @@ export type Category = { id: number; name: string; total: number };
 export type PromptSummary = { id: number; title: string; excerpt: string; category: string | null; updatedAt: Date };
 export type Prompt = { id: number; title: string; content: string; categoryId: number | null; category: string | null; updatedAt: Date };
 
-export async function listCategories(): Promise<Category[]> {
+export async function listCategories(userId: number): Promise<Category[]> {
   const [rows] = await (await db()).query<RowDataPacket[]>(
     `SELECT c.id, c.name, COUNT(p.id) AS total FROM categories c
-     LEFT JOIN prompts p ON p.category_id = c.id GROUP BY c.id, c.name ORDER BY c.name`,
+     LEFT JOIN prompts p ON p.category_id = c.id WHERE c.user_id = ? GROUP BY c.id, c.name ORDER BY c.name`,
+    [userId],
   );
   return rows as Category[];
 }
 
-export async function searchPrompts(search: Search): Promise<{ items: PromptSummary[]; total: number; page: number; pages: number }> {
+export async function searchPrompts(userId: number, search: Search): Promise<{ items: PromptSummary[]; total: number; page: number; pages: number }> {
   const pool = await db();
-  const { where, values } = buildWhere(search);
+  const { where, values } = buildWhere(userId, search);
   const from = "FROM prompts p LEFT JOIN categories c ON c.id = p.category_id";
   const [[count]] = await pool.query<RowDataPacket[]>(`SELECT COUNT(*) AS total ${from} ${where}`, values);
   const total = Number(count.total);
@@ -31,11 +32,11 @@ export async function searchPrompts(search: Search): Promise<{ items: PromptSumm
   return { items: rows as PromptSummary[], total, page, pages };
 }
 
-export async function getPrompt(id: number): Promise<Prompt | null> {
+export async function getPrompt(userId: number, id: number): Promise<Prompt | null> {
   const [rows] = await (await db()).query<RowDataPacket[]>(
     `SELECT p.id, p.title, p.content, p.category_id AS categoryId, c.name AS category, p.updated_at AS updatedAt
-     FROM prompts p LEFT JOIN categories c ON c.id = p.category_id WHERE p.id = ?`,
-    [id],
+     FROM prompts p LEFT JOIN categories c ON c.id = p.category_id WHERE p.id = ? AND p.user_id = ?`,
+    [id, userId],
   );
   return (rows[0] as Prompt | undefined) ?? null;
 }

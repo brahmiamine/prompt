@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { logout } from "@/app/actions";
+import { LogoutButton } from "./LogoutButton";
 
-export function Header() {
+export function Header({ user }: { user: { name: string; email: string } }) {
   return (
     <header className="topbar">
       <div className="container topbar-inner">
@@ -10,10 +10,9 @@ export function Header() {
           <span>Prompts</span>
         </Link>
         <nav aria-label="Navigation principale">
+          <span className="who muted" title={user.email}>{user.name}</span>
           <Link href="/categories" className="btn ghost">Catégories</Link>
-          <form action={logout}>
-            <button className="btn ghost" aria-label="Se déconnecter">Quitter</button>
-          </form>
+          <LogoutButton />
           <Link href="/prompts/new" className="btn primary">+ Nouveau</Link>
         </nav>
       </div>

@@ -11,6 +11,8 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+      # SMTP partagé entre les applications du serveur.
+      - /home/debian/deploy/shared/smtp.env
     volumes:
       - /run/mysqld:/run/mysqld
     networks:

@@ -2,21 +2,21 @@ import Link from "next/link";
 import { CopyButton } from "@/components/CopyButton";
 import { Header } from "@/components/Header";
 import { SearchForm } from "@/components/SearchForm";
-import { requireAuth } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
 import { listCategories, searchPrompts } from "@/lib/data";
 import { parseSearch, searchHref } from "@/lib/search";
 
 const date = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", year: "numeric" });
 
 export default async function Home({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await requireAuth();
+  const user = await requireUser();
   const search = parseSearch(await searchParams);
-  const [categories, result] = await Promise.all([listCategories(), searchPrompts(search)]);
+  const [categories, result] = await Promise.all([listCategories(user.id), searchPrompts(user.id, search)]);
   const filtered = Boolean(search.q || search.category);
 
   return (
     <>
-      <Header />
+      <Header user={user} />
       <main className="container">
         <h1 className="sr-only">Mes prompts</h1>
         <SearchForm search={search} categories={categories} />

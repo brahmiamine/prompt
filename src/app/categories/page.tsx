@@ -3,17 +3,17 @@ import { deleteCategory } from "@/app/actions";
 import { CategoryForm } from "@/components/CategoryForm";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { Header } from "@/components/Header";
-import { requireAuth } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
 import { listCategories } from "@/lib/data";
 
 export const metadata = { title: "Catégories" };
 
 export default async function Categories() {
-  await requireAuth();
-  const categories = await listCategories();
+  const user = await requireUser();
+  const categories = await listCategories(user.id);
   return (
     <>
-      <Header />
+      <Header user={user} />
       <main className="container narrow">
         <h1>Catégories</h1>
         <div className="card"><CategoryForm /></div>

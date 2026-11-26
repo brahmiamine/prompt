@@ -38,9 +38,9 @@ export function parseSearch(params: Params): Search {
 const COLUMNS: Record<Field, string> = { title: "p.title", content: "p.content", category: "c.name" };
 
 /** Chaque mot doit apparaître dans au moins un des champs choisis. Les valeurs passent toutes en paramètres. */
-export function buildWhere(search: Pick<Search, "q" | "fields" | "category">): { where: string; values: (string | number)[] } {
-  const clauses: string[] = [];
-  const values: (string | number)[] = [];
+export function buildWhere(userId: number, search: Pick<Search, "q" | "fields" | "category">): { where: string; values: (string | number)[] } {
+  const clauses: string[] = ["p.user_id = ?"];
+  const values: (string | number)[] = [userId];
   for (const word of search.q.split(/\s+/).filter(Boolean).slice(0, 8)) {
     const like = `%${word.replace(/[\\%_]/g, "\\$&")}%`;
     clauses.push(`(${search.fields.map((f) => `${COLUMNS[f]} LIKE ?`).join(" OR ")})`);
@@ -51,7 +51,7 @@ export function buildWhere(search: Pick<Search, "q" | "fields" | "category">): {
     clauses.push("p.category_id = ?");
     values.push(Number(search.category));
   }
-  return { where: clauses.length ? `WHERE ${clauses.join(" AND ")}` : "", values };
+  return { where: `WHERE ${clauses.join(" AND ")}`, values };
 }
 
 /** Adresse de la liste pour une recherche donnée (les valeurs par défaut sont omises). */

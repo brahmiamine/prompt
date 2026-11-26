@@ -134,3 +134,9 @@ legend { font-size: .85rem; font-weight: 600; padding: 0; margin-bottom: .35rem;
   .advanced > .field, .advanced > .btn { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+.login > .form { width: 100%; text-align: left; }
+.login .btn { width: 100%; }
+.links { display: flex; flex-wrap: wrap; justify-content: center; gap: .35rem 1.25rem; }
+.who { margin-right: .5rem; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 600px) { .who { display: none; } }

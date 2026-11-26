@@ -33,3 +33,29 @@ export function parsePrompt(form: FormData): { data: PromptInput } | { error: st
   }
   return { data: { title, content, categoryId: parseId(choice), newCategory } };
 }
+
+export const PASSWORD = { min: 10, max: 200 } as const;
+
+// Les caractères exclus permettraient de glisser plusieurs destinataires dans un e-mail.
+const EMAIL = /^[^\s@<>(),;:"\\[\]]+@[^\s@<>(),;:"\\[\]]+\.[^\s@<>(),;:"\\[\]]+$/;
+
+export function parseEmail(value: unknown): string | null {
+  const email = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return email.length <= 254 && EMAIL.test(email) ? email : null;
+}
+
+export function parseNewPassword(value: unknown): { password: string } | { error: string } {
+  if (typeof value !== "string" || value.length < PASSWORD.min) return { error: `Mot de passe trop court (${PASSWORD.min} caractères minimum).` };
+  if (value.length > PASSWORD.max) return { error: "Mot de passe trop long." };
+  return { password: value };
+}
+
+export function parseRegistration(form: FormData): { data: { name: string; email: string; password: string } } | { error: string } {
+  const name = text(form, "name").replace(/\s+/g, " ").trim();
+  if (!name || name.length > 60) return { error: "Indiquez un nom (60 caractères maximum)." };
+  const email = parseEmail(form.get("email"));
+  if (!email) return { error: "Adresse e-mail invalide." };
+  const password = parseNewPassword(form.get("password"));
+  if ("error" in password) return password;
+  return { data: { name, email, password: password.password } };
+}

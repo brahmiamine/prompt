@@ -2,51 +2,79 @@
 
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
+import { after } from "next/server";
 import { redirect } from "next/navigation";
-import type { ResultSetHeader } from "mysql2";
+import type { ResultSetHeader, RowDataPacket } from "mysql2";
 import type { PoolConnection } from "mysql2/promise";
-import { createSession, destroySession, requireAuth } from "@/lib/auth";
+import { clientIp, requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { verifyPassword } from "@/lib/password";
-import { allowAttempt, clearAttempts } from "@/lib/rate-limit";
-import { parseCategoryName, parseId, parsePrompt, type PromptInput } from "@/lib/validate";
+import { hashPassword } from "@/lib/password";
+import { finishPasswordReset, startPasswordReset } from "@/lib/reset";
+import { allowAttempt } from "@/lib/rate-limit";
+import { parseCategoryName, parseEmail, parseId, parseNewPassword, parsePrompt, parseRegistration, type PromptInput } from "@/lib/validate";
 
 export type FormState = { error?: string; ok?: boolean };
 
 const isDuplicate = (error: unknown) => (error as { code?: string }).code === "ER_DUP_ENTRY";
+const TOO_MANY = "Trop de tentatives. Réessayez dans 15 minutes.";
 const isMissingReference = (error: unknown) => (error as { code?: string }).code === "ER_NO_REFERENCED_ROW_2";
 
-export async function login(_: FormState, form: FormData): Promise<FormState> {
-  // Dernière valeur de X-Forwarded-For : celle ajoutée par Caddy.
-  const ip = (await headers()).get("x-forwarded-for")?.split(",").at(-1)?.trim() ?? "local";
-  if (!allowAttempt(ip)) return { error: "Trop de tentatives. Réessayez dans 15 minutes." };
-  const password = form.get("password");
-  if (typeof password !== "string" || password.length > 200 || !verifyPassword(password, process.env.APP_PASSWORD_HASH ?? "")) {
-    console.warn(`connexion refusée depuis ${ip}`);
-    return { error: "Mot de passe incorrect." };
+export async function register(_: FormState, form: FormData): Promise<FormState> {
+  if (!allowAttempt(`register:${clientIp(await headers())}`, 5)) return { error: TOO_MANY };
+  const parsed = parseRegistration(form);
+  if ("error" in parsed) return parsed;
+  const { name, email, password } = parsed.data;
+  try {
+    await (await db()).query("INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)", [name, email, hashPassword(password)]);
+  } catch (error) {
+    if (isDuplicate(error)) return { error: "Un compte existe déjà avec cette adresse." };
+    throw error;
   }
-  clearAttempts(ip);
-  await createSession();
-  redirect("/");
+  return { ok: true };
 }
 
-export async function logout(): Promise<void> {
-  await destroySession();
-  redirect("/login");
+/** Réponse identique que le compte existe ou non. */
+export async function requestPasswordReset(_: FormState, form: FormData): Promise<FormState> {
+  const email = parseEmail(form.get("email"));
+  if (!email) return { error: "Adresse e-mail invalide." };
+  if (!allowAttempt(`forgot:${clientIp(await headers())}`, 5)) return { error: TOO_MANY };
+  if (allowAttempt(`forgot-email:${email}`, 3)) {
+    // Après la réponse : la durée d'envoi ne révèle pas l'existence du compte.
+    after(() => startPasswordReset(email).catch((error) => console.error("e-mail de réinitialisation non envoyé :", (error as Error).message)));
+  }
+  return { ok: true };
+}
+
+export async function resetPassword(token: string, _: FormState, form: FormData): Promise<FormState> {
+  if (!allowAttempt(`reset:${clientIp(await headers())}`, 10)) return { error: TOO_MANY };
+  const parsed = parseNewPassword(form.get("password"));
+  if ("error" in parsed) return parsed;
+  if (parsed.password !== form.get("confirm")) return { error: "Les deux mots de passe sont différents." };
+  if (!(await finishPasswordReset(String(token), parsed.password))) return { error: "Ce lien n’est plus valable. Faites une nouvelle demande." };
+  return { ok: true };
 }
 
 /** Renvoie la catégorie choisie, en la créant au besoin (ou en reprenant celle qui porte déjà ce nom). */
-async function resolveCategory(connection: PoolConnection, input: PromptInput): Promise<number | null> {
-  if (!input.newCategory) return input.categoryId;
-  const [result] = await connection.query<ResultSetHeader>(
-    "INSERT INTO categories (name) VALUES (?) ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)",
-    [input.newCategory],
+async function resolveCategory(connection: PoolConnection, userId: number, input: PromptInput): Promise<number | null> {
+  if (input.newCategory) {
+    const [result] = await connection.query<ResultSetHeader>(
+      "INSERT INTO categories (user_id, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)",
+      [userId, input.newCategory],
+    );
+    return result.insertId;
+  }
+  if (input.categoryId === null) return null;
+  // La catégorie doit appartenir à la personne connectée.
+  const [rows] = await connection.query<RowDataPacket[]>(
+    "SELECT id FROM categories WHERE id = ? AND user_id = ? FOR UPDATE",
+    [input.categoryId, userId],
   );
-  return result.insertId;
+  if (!rows.length) throw Object.assign(new Error("catégorie introuvable"), { code: "ER_NO_REFERENCED_ROW_2" });
+  return input.categoryId;
 }
 
 export async function savePrompt(id: number | null, _: FormState, form: FormData): Promise<FormState> {
-  await requireAuth();
+  const user = await requireUser();
   if (id !== null && !Number.isInteger(id)) return { error: "Prompt invalide." };
   const parsed = parsePrompt(form);
   if ("error" in parsed) return parsed;
@@ -56,17 +84,17 @@ export async function savePrompt(id: number | null, _: FormState, form: FormData
   let savedId = id;
   try {
     await connection.beginTransaction();
-    const categoryId = await resolveCategory(connection, parsed.data);
+    const categoryId = await resolveCategory(connection, user.id, parsed.data);
     if (id === null) {
       const [result] = await connection.query<ResultSetHeader>(
-        "INSERT INTO prompts (title, content, category_id) VALUES (?, ?, ?)",
-        [title, content, categoryId],
+        "INSERT INTO prompts (user_id, title, content, category_id) VALUES (?, ?, ?, ?)",
+        [user.id, title, content, categoryId],
       );
       savedId = result.insertId;
     } else {
       const [result] = await connection.query<ResultSetHeader>(
-        "UPDATE prompts SET title = ?, content = ?, category_id = ? WHERE id = ?",
-        [title, content, categoryId, id],
+        "UPDATE prompts SET title = ?, content = ?, category_id = ? WHERE id = ? AND user_id = ?",
+        [title, content, categoryId, id, user.id],
       );
       if (result.affectedRows === 0) {
         await connection.rollback();
@@ -87,23 +115,23 @@ export async function savePrompt(id: number | null, _: FormState, form: FormData
 }
 
 export async function deletePrompt(id: number): Promise<void> {
-  await requireAuth();
+  const user = await requireUser();
   if (!Number.isInteger(id)) return;
-  await (await db()).query("DELETE FROM prompts WHERE id = ?", [id]);
+  await (await db()).query("DELETE FROM prompts WHERE id = ? AND user_id = ?", [id, user.id]);
   revalidatePath("/", "layout");
   redirect("/");
 }
 
 /** Crée une catégorie, ou la renomme quand le formulaire porte un identifiant. */
 export async function saveCategory(_: FormState, form: FormData): Promise<FormState> {
-  await requireAuth();
+  const user = await requireUser();
   const parsed = parseCategoryName(String(form.get("name") ?? ""));
   if ("error" in parsed) return parsed;
   const id = parseId(form.get("id"));
   try {
     const pool = await db();
-    if (id) await pool.query("UPDATE categories SET name = ? WHERE id = ?", [parsed.name, id]);
-    else await pool.query("INSERT INTO categories (name) VALUES (?)", [parsed.name]);
+    if (id) await pool.query("UPDATE categories SET name = ? WHERE id = ? AND user_id = ?", [parsed.name, id, user.id]);
+    else await pool.query("INSERT INTO categories (user_id, name) VALUES (?, ?)", [user.id, parsed.name]);
   } catch (error) {
     if (isDuplicate(error)) return { error: "Cette catégorie existe déjà." };
     throw error;
@@ -113,8 +141,8 @@ export async function saveCategory(_: FormState, form: FormData): Promise<FormSt
 }
 
 export async function deleteCategory(id: number): Promise<void> {
-  await requireAuth();
+  const user = await requireUser();
   if (!Number.isInteger(id)) return;
-  await (await db()).query("DELETE FROM categories WHERE id = ?", [id]);
+  await (await db()).query("DELETE FROM categories WHERE id = ? AND user_id = ?", [id, user.id]);
   revalidatePath("/", "layout");
 }
